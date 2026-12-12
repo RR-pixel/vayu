@@ -3,11 +3,10 @@ name: Recovery Build (vayu)
 on:
   workflow_dispatch:
     inputs:
-
       device_tree_url:
         description: "Device tree URL"
         required: true
-        default: "https://github.com/RR-pixel/aera-16.0"
+        default: "https://github.com/RR-pixel/vayu.git"
         type: string
 
       device_tree_branch:
@@ -46,12 +45,12 @@ jobs:
       DEVICE_PATH: device/xiaomi/vayu
       DEVICE_NAME: vayu
       BUILD_TARGET: recovery
-      VAYU_KERNEL_INPUT: ${{ inputs.vayu_kernel }}
-      # Notifikasi Telegram opsional: isi secret TELEGRAM_BOT_TOKEN dan
-      # TELEGRAM_CHAT_ID di repo kalau mau dipakai, kalau kosong dilewati.
-      TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       TZ: Asia/Jakarta
+      USE_CCACHE: "1"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 4G
+      CCACHE_COMPILERCHECK: content
 
     steps:
 
@@ -63,13 +62,10 @@ jobs:
       run: |
         cat <<'EOF' > /tmp/send_msg.sh
         #!/bin/bash
-        if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then
-          exit 0
-        fi
-        MSG="$(printf "$1")"
+        MSG="$(printf '%b' "$1")"
         curl -s --fail \
-          -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
-          -d chat_id="${TG_CHAT}" \
+          -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+          -d chat_id="${{ env.TELEGRAM_CHAT_ID }}" \
           -d text="$MSG" \
           -d parse_mode="Markdown" \
           -d disable_web_page_preview=true \
@@ -77,21 +73,9 @@ jobs:
         EOF
         chmod +x /tmp/send_msg.sh
 
-    - name: Select kernel
-      run: |
-        # Tree vayu OrangeFox memilih kernel lewat FOX_VARIANT=MIUI (prebuilt/miui/).
-        # VAYU_KERNEL ikut diekspor kalau tree AERA kamu memakai nama itu.
-        if [[ "${VAYU_KERNEL_INPUT}" == "miui" ]]; then
-          echo "VAYU_KERNEL=miui" >> $GITHUB_ENV
-          echo "FOX_VARIANT=MIUI" >> $GITHUB_ENV
-        else
-          echo "VAYU_KERNEL=default" >> $GITHUB_ENV
-        fi
-        echo "Kernel: ${VAYU_KERNEL_INPUT}"
-
     - name: Initialize workspace
       run: |
-        /tmp/send_msg.sh "🚀 *Starting AERA build* for \`${{ env.DEVICE_NAME }}\` (\`${{ env.DEVICE_TREE_BRANCH }}\`, kernel \`${{ env.VAYU_KERNEL_INPUT }}\`)\n🔗 [View Workflow Run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+        /tmp/send_msg.sh "🚀 *Starting AERA build* for \`${{ env.DEVICE_NAME }}\` (\`${{ env.DEVICE_TREE_BRANCH }}\`, kernel \`${{ inputs.vayu_kernel }}\`)\n🔗 [View Workflow Run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
         mkdir workspace
         cd workspace
         echo "workspace-folder=$(pwd)" >> $GITHUB_OUTPUT
@@ -103,6 +87,14 @@ jobs:
         curl -fL -O "https://gitlab.com/OrangeFox/misc/scripts/-/raw/master/setup/android_build_env.sh"
         sudo bash android_build_env.sh
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
+    - name: Restore compiler cache
+      id: ccache_restore
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ env.CCACHE_DIR }}
+        key: ${{ env.MANIFEST_BRANCH }}-vayu-ccache
+      continue-on-error: true
 
     - name: Install OpenJDK
       uses: actions/setup-java@v6
@@ -118,7 +110,7 @@ jobs:
         repo init --depth=1 -u ${{ env.SYNC_URL }} -b ${{ env.MANIFEST_BRANCH }}
         repo sync -c --force-sync --no-clone-bundle --no-tags -j$(nproc)
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-      
+
     - name: Get latest bootable/recovery commit
       id: recovery_commit
       run: |
@@ -147,17 +139,6 @@ jobs:
         /tmp/send_msg.sh "🌲 Device tree: [${LATEST_COMMIT}](${{ env.DEVICE_TREE_URL }}/tree/$LATEST_COMMIT)"
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
-    - name: Check kernel selection in device tree
-      run: |
-        cd ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/${{ env.DEVICE_PATH }}
-        echo "Referensi pemilih kernel di tree:"
-        if ! grep -n "FOX_VARIANT\|VAYU_KERNEL" BoardConfig.mk vendorsetup.sh device.mk 2>/dev/null; then
-          echo "::warning::Tree tidak memakai FOX_VARIANT/VAYU_KERNEL, pilihan kernel tidak akan berpengaruh. Sesuaikan BoardConfig.mk atau step 'Select kernel'."
-        fi
-        echo
-        ls -la prebuilt prebuilt/miui 2>/dev/null || true
-      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
-
     - name: Set Swap Space
       uses: pierotofy/set-swap-space@master
       with:
@@ -178,15 +159,46 @@ jobs:
 
     - name: Building recovery
       run: |
-        /tmp/send_msg.sh "⚙️ Starting build for \`${{ env.DEVICE_NAME }}\` (kernel \`${{ env.VAYU_KERNEL_INPUT }}\`)..."
+        /tmp/send_msg.sh "⚙️ Starting build for \`${{ env.DEVICE_NAME }}\` (kernel \`${{ inputs.vayu_kernel }}\`)..."
         cd ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}
 
         set +e
         source build/envsetup.sh
         export ALLOW_MISSING_DEPENDENCIES=true
-        set -e
 
+        # Limit Go memory pressure during Soong bootstrap
+        export GOGC=40
+        export GOMEMLIMIT=11GiB
+        export GOMAXPROCS=2
+
+        if command -v ccache >/dev/null 2>&1; then
+          export USE_CCACHE=1
+          export CCACHE_EXEC="$(command -v ccache)"
+
+          mkdir -p "$CCACHE_DIR"
+
+          if ccache -M "$CCACHE_MAXSIZE" && ccache -z; then
+            echo "Compiler cache enabled: $CCACHE_EXEC"
+          else
+            echo "::warning::ccache initialization failed; continuing without cache."
+            unset USE_CCACHE CCACHE_EXEC
+          fi
+        else
+          echo "::warning::ccache unavailable; continuing without cache."
+          unset USE_CCACHE CCACHE_EXEC
+        fi
+
+        # Pilihan kernel vayu (tree memilih lewat FOX_VARIANT=MIUI)
+        if [[ "${{ inputs.vayu_kernel }}" == "miui" ]]; then
+          export VAYU_KERNEL=miui
+          export FOX_VARIANT=MIUI
+        else
+          export VAYU_KERNEL=default
+          unset FOX_VARIANT
+        fi
         echo "VAYU_KERNEL=${VAYU_KERNEL} FOX_VARIANT=${FOX_VARIANT:-<unset>}"
+
+        set -e
 
         if [[ "${{ env.MANIFEST_BRANCH }}" == *"14.1"* ]]; then
           lunch twrp_${{ env.DEVICE_NAME }}-ap2a-eng
@@ -194,38 +206,73 @@ jobs:
           lunch twrp_${{ env.DEVICE_NAME }}-bp2a-eng
         fi
 
+        # Monitor disk and memory usage during compilation
+        (
+          while sleep 120; do
+            echo "=== Build resources: $(date -u '+%Y-%m-%d %H:%M:%S UTC') ==="
+            df -h /
+            free -h
+            vmstat 1 2
+          done
+        ) &
+        RESOURCE_MONITOR_PID=$!
+
+        trap 'kill "$RESOURCE_MONITOR_PID" 2>/dev/null || true' EXIT
+
         if ! mka adbd ${{ env.BUILD_TARGET }}image -j$(nproc --all); then
-          /tmp/send_msg.sh "❌ Build failed for \`${{ env.DEVICE_NAME }}\` (\`${{ env.DEVICE_TREE_BRANCH }}\`, kernel \`${{ env.VAYU_KERNEL_INPUT }}\`)\n🔗 [View Workflow Run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
+          /tmp/send_msg.sh "❌ Build failed for \`${{ env.DEVICE_NAME }}\` (\`${{ env.DEVICE_TREE_BRANCH }}\`, kernel \`${{ inputs.vayu_kernel }}\`)\n🔗 [View Workflow Run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"
           exit 1
         fi
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    - name: Show compiler cache statistics
+      run: |
+        if command -v ccache >/dev/null 2>&1; then
+          echo "=== Compiler cache statistics ==="
+          ccache_stats="$(ccache -s)"
+          echo "$ccache_stats"
+          /tmp/send_msg.sh "📊 *Compiler cache statistics*\n\`$ccache_stats\`"
+          echo "=== Compiler cache disk usage ==="
+          du -sh "$CCACHE_DIR" 2>/dev/null || true
+        fi
+
     - name: Show system resources post-build
       run: |
+        /tmp/send_msg.sh "📊 Checking runner resources after build..."
+        echo "CPU cores:"
+        nproc
+        echo
         echo "Memory:"
         free -h
         echo
         echo "Disk:"
         df -h
-        echo
-        ls -la ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/ || true
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    - name: Save compiler cache
+      if: success() && steps.ccache_restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ env.CCACHE_DIR }}
+        key: ${{ env.MANIFEST_BRANCH }}-vayu-ccache
+      continue-on-error: true
+
     - name: Upload build artifact
+      if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: AERA-16.0-${{ env.DEVICE_NAME }}-${{ env.VAYU_KERNEL_INPUT }}-UNTESTED
+        name: AERA-16.0-${{ env.DEVICE_NAME }}-${{ inputs.vayu_kernel }}-UNTESTED
         path: |
           ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/AERA-R*.img
           ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/AERA-R*.zip
           ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/${{ env.BUILD_TARGET }}.img
-        if-no-files-found: error
+        if-no-files-found: warn
 
     - name: Upload build log on failure
       if: failure()
       uses: actions/upload-artifact@v4
       with:
-        name: build-log-${{ env.DEVICE_NAME }}-${{ env.VAYU_KERNEL_INPUT }}
+        name: build-log-${{ env.DEVICE_NAME }}-${{ inputs.vayu_kernel }}
         path: |
           ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/out/error.log
           ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/out/verbose.log.gz
@@ -239,13 +286,13 @@ jobs:
           ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/AERA-R*.img
           ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/AERA-R*.zip
           ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/out/target/product/${{ env.DEVICE_NAME }}/${{ env.BUILD_TARGET }}.img
-        fail_on_unmatched_files: false
-        name: ${{ env.DEVICE_NAME }}-${{ env.VAYU_KERNEL_INPUT }}-${{ env.DEVICE_TREE_BRANCH }}-${{ steps.devtree_commit.outputs.LATEST_COMMIT }}
+        fail_on_unmatched_files: true
+        name: ${{ env.DEVICE_NAME }}-${{ inputs.vayu_kernel }}-${{ env.DEVICE_TREE_BRANCH }}-${{ steps.devtree_commit.outputs.LATEST_COMMIT }}
         tag_name: ${{ github.run_id }}
         body: |
           Manifest: ${{ env.MANIFEST_BRANCH }}
           Device: ${{ env.DEVICE_NAME }}
-          Kernel: ${{ env.VAYU_KERNEL_INPUT }}
+          Kernel: ${{ inputs.vayu_kernel }}
           Target: ${{ env.BUILD_TARGET }}
           Device tree branch: ${{ env.DEVICE_TREE_BRANCH }}
           Device tree commit: [${{ steps.devtree_commit.outputs.LATEST_COMMIT }}](${{ env.DEVICE_TREE_URL }}/tree/${{ steps.devtree_commit.outputs.LATEST_COMMIT }})
@@ -259,4 +306,9 @@ jobs:
         RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         DEVICE_TREE_BROWSE_URL="${{ env.DEVICE_TREE_URL }}/tree/${{ steps.devtree_commit.outputs.LATEST_COMMIT }}"
         RECOVERY_BROWSE_URL="https://github.com/AERA-Recovery/android_bootable_recovery/tree/${{ steps.recovery_commit.outputs.RECOVERY_COMMIT }}"
-        /tmp/send_msg.sh "📦 *Build complete!* (kernel \`${{ env.VAYU_KERNEL_INPUT }}\`)\n🔗 [Download]($RUN_URL)\n🌲 Device tree commit: [${{ steps.devtree_commit.outputs.LATEST_COMMIT }}]($DEVICE_TREE_BROWSE_URL)\n🔁 bootable/recovery commit: [${{ steps.recovery_commit.outputs.RECOVERY_COMMIT }}]($RECOVERY_BROWSE_URL)"
+        /tmp/send_msg.sh "📦 *Build complete!* (kernel \`${{ inputs.vayu_kernel }}\`)\n🔗 [Download]($RUN_URL)\n🌲 Device tree branch: \`${{ env.DEVICE_TREE_BRANCH }}\`\n🌲 Device tree commit: [${{ steps.devtree_commit.outputs.LATEST_COMMIT }}]($DEVICE_TREE_BROWSE_URL)\n🔁 bootable/recovery commit: [${{ steps.recovery_commit.outputs.RECOVERY_COMMIT }}]($RECOVERY_BROWSE_URL)"
+
+    - name: Notify Workflow end
+      if: always()
+      run: |
+        /tmp/send_msg.sh "🏁 *Workflow ended*\n🔗 [View Workflow Run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})"

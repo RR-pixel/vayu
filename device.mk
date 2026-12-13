@@ -73,8 +73,3 @@ PRODUCT_EXTRA_RECOVERY_KEYS += \
 # override whatever is stupidly causing "AB_OTA_UPDATER := true"
 PRODUCT_PROPERTY_OVERRIDES += ro.twrp.support_ab_ota=false
 #
-
-# Hardware properties and recovery packages
-PRODUCT_VENDOR_PROPERTIES += \
-    ro.hardware.egl=adreno \
-    ro.hardware.gralloc=msmnile

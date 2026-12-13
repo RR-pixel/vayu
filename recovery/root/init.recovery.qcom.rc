@@ -28,17 +28,6 @@
 import /init.recovery.qcom_decrypt.rc
 import /init.recovery.wifi.rc
 
-on early-init
-    export LD_LIBRARY_PATH /vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw:/system/lib64
-    start aera-gralloc
-
-service aera-gralloc /vendor/bin/hw/vendor.qti.hardware.display.allocator-service
-    class hal
-    user root
-    group root graphics drmrpc
-    capabilities SYS_NICE
-    seclabel u:r:recovery:s0
-
 service vendor.qti.vibrator /system/bin/vendor.qti.hardware.vibrator.service
     user root
     group root

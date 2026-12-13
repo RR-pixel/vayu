@@ -164,9 +164,6 @@ TARGET_USES_LOGD := true
 TARGET_USES_MKE2FS := true
 AERA_EXCLUDE_APEX := true
 
-# Expand the XZ-compressed runtime in RAM during early init.
-AERA_USE_EXTREME_COMPRESSION := 1
-
 # vibrator
 AERA_NO_HAPTICS := true
 

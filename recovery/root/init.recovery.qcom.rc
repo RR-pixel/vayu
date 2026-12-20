@@ -42,9 +42,27 @@ service unified-script /system/bin/unified-script.sh
     oneshot
     seclabel u:r:recovery:s0
 
+service aera-gralloc /vendor/bin/hw/vendor.qti.hardware.display.allocator-service
+    class hal
+    user root
+    group root graphics drmrpc
+    capabilities SYS_NICE
+    seclabel u:r:recovery:s0
+    disabled
+    interface android.hardware.graphics.allocator@3.0::IAllocator default
+    interface android.hardware.graphics.allocator@4.0::IAllocator default
+    setenv LD_LIBRARY_PATH /vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw:/system/lib64
+
 on fs
     wait /dev/block/platform/soc/${ro.boot.bootdevice}
     symlink /dev/block/platform/soc/${ro.boot.bootdevice} /dev/block/bootdevice
+
+    # GPU: blob dari partisi cust
+    mkdir /cust 0755 root root
+    wait /dev/block/bootdevice/by-name/cust 5
+    mount ext4 /dev/block/bootdevice/by-name/cust /cust ro nosuid nodev noatime
+    exec u:r:recovery:s0 root root -- /system/bin/sh /system/bin/qcom_gpu_init
+    start aera-gralloc
 
 on boot
     start health-hal-2-1

@@ -1,0 +1,38 @@
+#!/system/bin/sh
+# Taruh di: device/xiaomi/vayu/recovery/root/system/bin/qcom_gpu_init
+# Menautkan blob GPU dari partisi /cust ke /vendor dan /system.
+# Tidak menimpa file yang sudah ada di ramdisk recovery.
+
+export PATH=/system/bin:/sbin:/vendor/bin
+
+[ -d /cust/gpu ] || exit 0
+
+mkdir -p /vendor/bin/hw /vendor/lib64/egl /vendor/lib64/hw /system/lib64
+
+# binary allocator
+alloc="/cust/gpu/bin/hw/vendor.qti.hardware.display.allocator-service"
+if [ -f "$alloc" ]; then
+    ln -sf "$alloc" /vendor/bin/hw/vendor.qti.hardware.display.allocator-service
+fi
+
+# tautkan semua file di folder $1 ke folder $2, hanya yang belum ada
+link_missing() {
+    [ -d "$1" ] || return 0
+    for f in "$1"/*; do
+        [ -f "$f" ] || continue
+        name="${f##*/}"
+        [ -e "$2/$name" ] || ln -s "$f" "$2/$name"
+    done
+}
+
+link_missing /cust/gpu/lib64/egl /vendor/lib64/egl
+link_missing /cust/gpu/lib64/hw  /vendor/lib64/hw
+link_missing /cust/gpu/lib64     /vendor/lib64
+link_missing /cust/gpu/lib64     /system/lib64
+
+# izin node GPU
+for node in /dev/kgsl-3d0 /dev/ion; do
+    [ -e "$node" ] && chmod 0666 "$node"
+done
+
+exit 0

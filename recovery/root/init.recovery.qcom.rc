@@ -53,6 +53,14 @@ service aera-gralloc /vendor/bin/hw/vendor.qti.hardware.display.allocator-servic
     interface android.hardware.graphics.allocator@4.0::IAllocator default
     setenv LD_LIBRARY_PATH /vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw:/system/lib64
 
+    service aera-audio-bootstrap /system/bin/aera-audio-bootstrap
+    class core
+    user root
+    group root audio
+    disabled
+    oneshot
+    seclabel u:r:recovery:s0
+
 on fs
     wait /dev/block/platform/soc/${ro.boot.bootdevice}
     symlink /dev/block/platform/soc/${ro.boot.bootdevice} /dev/block/bootdevice
@@ -70,3 +78,4 @@ on boot
     start unified-script
     start vendor.qti.vibrator
     setprop sys.usb.config adb
+    start aera-audio-bootstrap

@@ -88,6 +88,22 @@ int ReadVolumePercent() {
   return std::clamp(ReadSmallIntFile(kVolumePath, kDefaultVolumePercent), 0, 100);
 }
 
+/*
+ * Apply a square-law volume curve to PCM samples.
+ *
+ * The UI remains 0..100, but the audio amplitude becomes:
+ *   output = input * (volume / 100)^2
+ *
+ * Use a 64-bit intermediate so the multiplication cannot overflow.
+ * Keeping the scaling per sample (rather than converting the curve to an
+ * integer percentage first) preserves useful resolution at very low volumes.
+ */
+int16_t ScaleSampleForVolume(int32_t sample, int volume_percent) {
+  const int64_t scaled = static_cast<int64_t>(sample) * volume_percent *
+                         volume_percent;
+  return static_cast<int16_t>(scaled / 10000);
+}
+
 int ReadRotationDegrees() {
   const int rot = ReadSmallIntFile(kRotationPath, 0);
   return (rot == 90 || rot == 180 || rot == 270) ? rot : 0;
@@ -460,8 +476,7 @@ void RunBridgeServer(int server) {
       if (ready_streams == 1U) {
         const auto& src = clients[single_idx].samples;
         for (size_t s = 0; s < kPeriodSamples; ++s) {
-          out_samples[s] = static_cast<int16_t>(
-              (static_cast<int32_t>(src[s]) * volume) / 100);
+          out_samples[s] = ScaleSampleForVolume(src[s], volume);
         }
         clients[single_idx].has_ready_period = false;
       } else {
@@ -473,7 +488,7 @@ void RunBridgeServer(int server) {
             }
           }
           mixed = std::clamp(mixed, -32768, 32767);
-          out_samples[s] = static_cast<int16_t>((mixed * volume) / 100);
+          out_samples[s] = ScaleSampleForVolume(mixed, volume);
         }
         for (ClientSlot& slot : clients) {
           slot.has_ready_period = false;
@@ -527,8 +542,10 @@ int PlayTestTone() {
       samples.fill(0);
       for (unsigned int i = 0; i < kPeriodFrames; ++i, ++frame) {
         const double phase = 2.0 * M_PI * 440.0 * (frame % kRate) / kRate;
+        const int32_t tone_sample =
+            static_cast<int32_t>(sin(phase) * 16000.0);
         samples[i * kChannels + side] =
-            static_cast<int16_t>(sin(phase) * 16000.0 * volume / 100.0);
+            ScaleSampleForVolume(tone_sample, volume);
       }
       good = WritePcm(output, reinterpret_cast<const uint8_t*>(samples.data()),
                       kPeriodBytes);

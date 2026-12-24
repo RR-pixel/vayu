@@ -168,7 +168,6 @@ AERA_EXCLUDE_APEX := true
 
 # vibrator
 # AERA_NO_HAPTICS := true
-# vibrator
 AERA_SUPPORT_INPUT_FF_HAPTICS := true
 
 # device information for "fastboot update <zip-file>"

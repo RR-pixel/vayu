@@ -74,4 +74,15 @@ if [ "$1" = "$FDEVICE" ] || [ "$AERA_BUILD_DEVICE" = "$FDEVICE" ]; then
 	# AERA begins at R1.0; do not append legacy variant or patch suffixes.
 	unset AERA_VARIANT
 	unset AERA_MAINTAINER_PATCH_VERSION
+
+	# Core fix: make qti-haptics use FF_CONSTANT
+	haptics_patch="$PWD/device/xiaomi/vayu/patches/aera-haptics.patch"
+	if patch -d bootable/recovery -p1 -R -f -s --dry-run < "$haptics_patch" >/dev/null 2>&1; then
+		echo "vayu: haptics patch already applied"
+	elif patch -d bootable/recovery -p1 -N < "$haptics_patch"; then
+		echo "vayu: haptics patch applied"
+	else
+		echo "vayu: haptics patch FAILED"
+	fi
+fi
 fi

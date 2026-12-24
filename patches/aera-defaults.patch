@@ -1,0 +1,102 @@
+diff --git a/aeraui/platform/aera_backend.cpp b/aeraui/platform/aera_backend.cpp
+index 97f6f14..9889b42 100644
+--- a/aeraui/platform/aera_backend.cpp
++++ b/aeraui/platform/aera_backend.cpp
+@@ -3581,6 +3581,56 @@ bool SaveEarlyWifiPreferences() {
+ #endif
+ }
+ 
++// Device defaults shipped with the build. /cust wins over the ramdisk copy.
++constexpr const char* kImageDefaultsPaths[] = {
++    "/cust/AERA/defaults.conf", "/system/etc/aera-defaults.conf"};
++constexpr const char* kImageDefaultsStamp = "/data/media/0/AERA/defaults.rev";
++std::vector<std::pair<std::string, std::string>> gImageDefaults;
++std::string gImageRevision;
++
++void LoadImageDefaultsOnce() {
++  static bool attempted = false;
++  if (attempted) return;
++  attempted = true;
++  std::ifstream input;
++  for (const char* path : kImageDefaultsPaths) {
++    input.clear();
++    input.open(path);
++    if (input) break;
++  }
++  if (!input) return;
++  std::string line;
++  while (std::getline(input, line)) {
++    if (!line.empty() && line.back() == '\r') line.pop_back();
++    const auto separator = line.find('=');
++    if (separator == std::string::npos) continue;
++    const std::string key = line.substr(0, separator);
++    const std::string value = line.substr(separator + 1);
++    if (key == "revision") {
++      gImageRevision = value;
++      continue;
++    }
++    if (key == "schema") continue;
++    bool recognized = false;
++    if (SetEarlyUiValue(&gEarlyDefaults, key, value, &recognized) && recognized)
++      gImageDefaults.emplace_back(key, value);
++  }
++  if (gImageDefaults.empty()) return;
++  ApplyEarlyUiPreferences(gEarlyDefaults);
++  ApplyEarlyUiSideEffects();
++  LOGINFO("AERA: applied device default preferences.\n");
++}
++
++// True when the build carries a revision that was not applied to this storage.
++bool ImageDefaultsChanged() {
++  if (gImageDefaults.empty() || gImageRevision.empty()) return false;
++  if (gImageRevision == "always") return true;
++  std::ifstream input(kImageDefaultsStamp);
++  std::string applied;
++  std::getline(input, applied);
++  return applied != gImageRevision;
++}
++
+ void LoadEarlyUiPreferencesIfAvailable() {
+ #ifndef OF_ALLOW_EARLY_SETTINGS_LOAD
+   return;
+@@ -3640,6 +3690,7 @@ void LoadAeraPreferencesIfAvailable() {
+     fastboot_session_initialized = true;
+   }
+   CaptureEarlyDefaultsIfNeeded();
++  LoadImageDefaultsOnce();
+   LoadEarlyUiPreferencesIfAvailable();
+   static bool loaded = false;
+   static std::atomic<bool> shared_repair_started{false};
+@@ -3702,6 +3753,13 @@ void LoadAeraPreferencesIfAvailable() {
+     else if (key == "mobile_subscription" && (value == "0" || value == "1" || value == "2"))
+       DataManager::SetValue("aera_mobile_subscription", value);
+   }
++  const bool override_saved = ImageDefaultsChanged();
++  if (override_saved) {
++    for (const auto& entry : gImageDefaults) {
++      bool recognized = false;
++      SetEarlyUiValue(&full_ui, entry.first, entry.second, &recognized);
++    }
++  }
+   ApplyEarlyUiPreferences(full_ui);
+   loaded = true;
+   gPrimaryWifiPreferencesLoaded = true;
+@@ -3713,6 +3771,8 @@ void LoadAeraPreferencesIfAvailable() {
+   if (!SaveEarlyUiPreferences()) LOGERR("AERA: could not refresh the early UI preference cache.\n");
+   if (!SaveEarlyWifiPreferences()) LOGERR("AERA: could not refresh the early WLAN cache.\n");
+   LOGINFO("AERA: restored preferences from shared storage.\n");
++  if (override_saved && !SaveAeraPreferences(false))
++    LOGERR("AERA: could not save the device default preferences.\n");
+ }
+ 
+ bool SaveAeraPreferences(bool require_early) {
+@@ -3797,6 +3857,9 @@ bool SaveAeraPreferences(bool require_early) {
+          << "temperature_size=" << temperature.size << '\n'
+          << "temperature_position=" << temperature.position << '\n';
+   if (!WriteFileAtomically(kAeraPreferencesPath, output.str())) return false;
++  if (!gImageRevision.empty() &&
++      !WriteFileAtomically(kImageDefaultsStamp, gImageRevision + "\n"))
++    LOGERR("AERA: could not record the device defaults revision.\n");
+   const bool early_saved = SaveEarlyUiPreferences();
+   if (!SaveEarlyWifiPreferences())
+     LOGERR("AERA: saved full preferences but could not update the early WLAN cache.\n");

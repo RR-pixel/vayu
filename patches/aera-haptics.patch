@@ -1,0 +1,15 @@
+diff --git a/minuitwrp/events.cpp b/minuitwrp/events.cpp
+index bfb4680..5d393da 100644
+--- a/minuitwrp/events.cpp
++++ b/minuitwrp/events.cpp
+@@ -255,7 +255,9 @@ class InputForceFeedbackHaptics {
+ 
+         if (fd_ < 0 && fallback_fd >= 0) {
+             fd_ = fallback_fd;
+-            supports_rumble_ = fallback_rumble;
++            // qti-haptics advertises FF_RUMBLE, but the kernel turns it into a
++            // sine waveform that the driver rejects. Prefer FF_CONSTANT.
++            supports_rumble_ = fallback_rumble && !fallback_constant;
+             supports_constant_ = fallback_constant;
+         }
+ 

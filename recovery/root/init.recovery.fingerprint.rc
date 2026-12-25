@@ -1,0 +1,59 @@
+# Fingerprint AERA untuk vayu (HIDL 2.1)
+service vendor.fps_hal /vendor/bin/hw/android.hardware.biometrics.fingerprint@2.1-service.vayu
+    user system
+    group system input uhid drmrpc
+    setenv LD_LIBRARY_PATH /vendor/lib64:/vendor/lib64/hw:/system/lib64
+    disabled
+    seclabel u:r:recovery:s0
+
+on init
+    chmod 0755 /vendor/bin/hw/android.hardware.biometrics.fingerprint@2.1-service.vayu
+
+# Sensor ada di tombol power; posisi ini hanya penanda di layar
+on boot
+    setprop vendor.aera.fingerprint.sensor_x 1030
+    setprop vendor.aera.fingerprint.sensor_y 1000
+    setprop vendor.aera.fingerprint.sensor_radius 48
+    setprop vendor.aera.fingerprint.display_width 1080
+    setprop vendor.aera.fingerprint.display_height 2400
+    chmod 0666 /dev/goodix_fp
+    chown system system /dev/goodix_fp
+    chmod 0664 /dev/fortsense_fp
+    chown system system /dev/fortsense_fp
+    chmod 0666 /dev/input/event2
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/irq
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/irq_enable
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/wakeup_enable
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/hw_reset
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/device_prepare
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/fingerdown_wait
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/vendor
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/request_vreg
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/simulate_irq
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/finger_irq
+    chown system system /sys/bus/platform/devices/soc:fingerprint_fpc/power_cfg
+    chmod 0700 /sys/bus/platform/devices/soc:fingerprint_fpc/irq
+    chmod 0700 /sys/bus/platform/devices/soc:fingerprint_fpc/wakeup_enable
+    chmod 0700 /sys/bus/platform/devices/soc:fingerprint_fpc/hw_reset
+    chmod 0700 /sys/bus/platform/devices/soc:fingerprint_fpc/device_prepare
+    chmod 0700 /sys/bus/platform/devices/soc:fingerprint_fpc/vendor
+    chmod 0700 /sys/bus/platform/devices/soc:fingerprint_fpc/request_vreg
+    chmod 0700 /sys/bus/platform/devices/soc:fingerprint_fpc/simulate_irq
+    chmod 0700 /sys/bus/platform/devices/soc:fingerprint_fpc/finger_irq
+    chmod 0700 /sys/bus/platform/devices/soc:fingerprint_fpc/power_cfg
+
+# Setelah data ter-decrypt: pasang persist asli, lalu izinkan AERA memulai sensor
+on property:twrp.all.users.decrypted=true
+    wait /dev/block/bootdevice/by-name/persist 3
+    mount ext4 /dev/block/bootdevice/by-name/persist /persist noatime nosuid nodev
+    mkdir /tmp/persist/fpc 0770 system system
+    mkdir /tmp/persist/goodix 0770 system system
+    mount none /persist/fpc /tmp/persist/fpc bind
+    mount none /persist/goodix /tmp/persist/goodix bind
+    setprop post.decrypt.modules true
+
+on property:vendor.aera.fingerprint.start=1
+    start vendor.fps_hal
+
+on property:vendor.aera.fingerprint.start=0
+    stop vendor.fps_hal

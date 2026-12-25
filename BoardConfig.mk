@@ -181,3 +181,8 @@ AB_OTA_UPDATER := false
 # experiment wlan on
 AERA_ENABLE_WLAN := 1
 #
+
+# fingerprint
+AERA_SUPPORT_FINGERPRINT := 1
+AERA_FINGERPRINT_BACKEND := hidl
+#

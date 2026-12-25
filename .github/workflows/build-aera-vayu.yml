@@ -225,6 +225,20 @@ jobs:
         fi
       working-directory: ${{ steps.pwd.outputs.workspace-folder }}
 
+    - name: Build cust.img
+      run: |
+        cd ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/${{ env.DEVICE_PATH }}/cust
+        chmod +x build_cust.sh
+        ./build_cust.sh
+      working-directory: ${{ steps.pwd.outputs.workspace-folder }}
+
+    - name: Upload cust.img
+      uses: actions/upload-artifact@v4
+      with:
+        name: cust-${{ env.DEVICE_NAME }}
+        path: ${{ steps.pwd.outputs.workspace-folder }}/${{ env.MANIFEST_BRANCH }}/${{ env.DEVICE_PATH }}/cust.img
+        if-no-files-found: error
+
     - name: Show compiler cache statistics
       run: |
         if command -v ccache >/dev/null 2>&1; then

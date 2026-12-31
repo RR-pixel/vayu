@@ -57,3 +57,7 @@ on property:vendor.aera.fingerprint.start=1
 
 on property:vendor.aera.fingerprint.start=0
     stop vendor.fps_hal
+
+# rc decrypt menghentikan qseecomd setelah data terbuka; sensor butuh qseecomd lagi
+on property:init.svc.qseecomd=stopped && property:twrp.all.users.decrypted=true
+    start qseecomd

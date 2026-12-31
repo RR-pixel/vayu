@@ -11,8 +11,8 @@ on init
 
 # Sensor ada di tombol power; posisi ini hanya penanda di layar
 on boot
-    setprop vendor.aera.fingerprint.sensor_x 1030
-    setprop vendor.aera.fingerprint.sensor_y 1000
+    setprop vendor.aera.fingerprint.sensor_x 540
+    setprop vendor.aera.fingerprint.sensor_y 2050
     setprop vendor.aera.fingerprint.sensor_radius 48
     setprop vendor.aera.fingerprint.display_width 1080
     setprop vendor.aera.fingerprint.display_height 2400
